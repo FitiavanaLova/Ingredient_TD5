@@ -1,127 +1,62 @@
-create type dish_type as enum ('STARTER', 'MAIN', 'DESSERT');
+-- 1. ENUMS (Doivent être créés avant les tables)
+CREATE TYPE dish_type AS ENUM ('STARTER', 'MAIN', 'DESSERT');
+CREATE TYPE ingredient_category AS ENUM ('VEGETABLE', 'ANIMAL', 'MARINE', 'DAIRY', 'OTHER');
+CREATE TYPE unit AS ENUM ('PCS', 'KG', 'L');
+CREATE TYPE movement_type AS ENUM ('IN', 'OUT');
+CREATE TYPE order_type AS ENUM ('EAT_IN', 'TAKE_AWAY');
+CREATE TYPE order_status AS ENUM ('CREATED', 'READY', 'DELIVERED');
 
-
-create table dish
-(
-    id        serial primary key,
-    name      varchar(255),
-    dish_type dish_type
+-- 2. TABLES
+CREATE TABLE dish (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(255) UNIQUE NOT NULL,
+    dish_type dish_type,
+    selling_price NUMERIC(10, 2) CHECK (selling_price > 0)
 );
 
-create type ingredient_category as enum ('VEGETABLE', 'ANIMAL', 'MARINE', 'DAIRY', 'OTHER');
-
-create table ingredient
-(
-    id       serial primary key,
-    name     varchar(255),
-    price    numeric(10, 2),
-    category ingredient_category
+CREATE TABLE ingredient (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    price NUMERIC(10, 2),
+    category ingredient_category,
+    initial_stock NUMERIC(10, 2) DEFAULT 0
 );
 
-alter table dish
-    add column if not exists price numeric(10, 2);
-
-alter table dish
-    rename column price to selling_price;
-
-alter table ingredient
-    drop column if exists id_dish;
-
-alter table ingredient
-    add column if not exists required_quantity numeric(10, 2);
-
-alter table ingredient
-    drop column if exists required_quantity;
-
-create type unit as enum ('PCS', 'KG', 'L');
-
-create table if not exists dish_ingredient
-(
-    id                serial primary key,
-    id_ingredient     int,
-    id_dish           int,
-    required_quantity numeric(10, 2),
-    unit              unit,
-    foreign key (id_ingredient) references ingredient (id),
-    foreign key (id_dish) references dish (id)
+CREATE TABLE dish_ingredient (
+    id SERIAL PRIMARY KEY,
+    id_ingredient INT REFERENCES ingredient(id),
+    id_dish INT REFERENCES dish(id),
+    required_quantity NUMERIC(10, 2) CHECK (required_quantity > 0),
+    unit unit
 );
 
-create type movement_type as enum ('IN', 'OUT');
-
-create table if not exists stock_movement
-(
-    id                serial primary key,
-    id_ingredient     int,
-    quantity          numeric(10, 2),
-    unit              unit,
-    type              movement_type,
-    creation_datetime timestamp without time zone,
-    foreign key (id_ingredient) references ingredient (id)
+CREATE TABLE stock_movement (
+    id SERIAL PRIMARY KEY,
+    id_ingredient INT REFERENCES ingredient(id),
+    quantity NUMERIC(10, 2) CHECK (quantity > 0),
+    unit unit,
+    type movement_type,
+    creation_datetime TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
-
-alter table ingredient
-    add column if not exists initial_stock numeric(10, 2);
-
-create table if not exists "order"
-(
-    id                serial primary key,
-    reference         varchar(255),
-    creation_datetime timestamp without time zone
+CREATE TABLE "order" (
+    id SERIAL PRIMARY KEY,
+    reference VARCHAR(255) UNIQUE NOT NULL,
+    creation_datetime TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    order_type order_type,
+    order_status order_status
 );
 
-create table if not exists dish_order
-(
-    id       serial primary key,
-    id_order int references "order" (id),
-    id_dish  int references dish (id),
-    quantity int
+CREATE TABLE dish_order (
+    id SERIAL PRIMARY KEY,
+    id_order INT REFERENCES "order"(id),
+    id_dish INT REFERENCES dish(id),
+    quantity INT CHECK (quantity > 0)
 );
 
-alter table "order"
-    add constraint order_reference_unique unique (reference);
+-- 3. INDEX
+CREATE INDEX idx_stock_movement_date ON stock_movement(id_ingredient, creation_datetime);
 
-create type order_type as enum ('EAT_IN', 'TAKE_AWAY');
-
-create type order_status as enum ('CREATED', 'READY', 'DELIVERED');
-
-alter table "order"
-    add column if not exists order_type   order_type,
-    add column if not exists order_status order_status;
-
-
-SELECT
-    unit,
-    SUM(CASE
-            WHEN type = 'OUT' THEN -quantity
-            ELSE quantity
-        END) AS actual_quantity
-FROM stock_movement
-WHERE id_ingredient = 1
-  AND creation_datetime <= '2024-01-06 15:00:00'
-GROUP BY unit;
-
---QUESTION 3
-SELECT
-    i.id AS ingredient_id,
-    i.name AS ingredient_name,
-    DATE_TRUNC('day', sm.creation_datetime) AS period,
-    SUM(
-        SUM(
-            CASE
-                WHEN sm.type = 'OUT' THEN -sm.quantity
-                ELSE sm.quantity
-            END
-        )
-    ) OVER (
-        PARTITION BY i.id
-        ORDER BY DATE_TRUNC('day', sm.creation_datetime)
-    ) AS cumulative_stock
-FROM ingredient i
-JOIN stock_movement sm ON sm.id_ingredient = i.id
-WHERE sm.creation_datetime BETWEEN
-      '2024-01-01 00:00:00'
-      AND
-      '2024-01-06 23:59:59'
-GROUP BY i.id, i.name, period
-ORDER BY i.id, period;
+-- 4. INSERTIONS DE TEST
+INSERT INTO ingredient (name, category, price, initial_stock) VALUES ('Tomate', 'VEGETABLE', 600.0, 10);
+INSERT INTO dish (name, dish_type, selling_price) VALUES ('Salade de Tomates', 'STARTER', 1500.0);
